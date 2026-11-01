@@ -1,6 +1,14 @@
 # 磁盘清理助手 · DiskCleaner
 
-一个 WPF 写的 Windows 磁盘清理工具。**单文件 265 KB，免安装，不驻留后台。**
+[![Release](https://img.shields.io/github/v/release/starry1221/clear?color=2f81f7)](https://github.com/starry1221/clear/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078d4)](#运行要求与权限)
+[![.NET](https://img.shields.io/badge/.NET-10-512bd4)](#技术栈)
+[![Downloads](https://img.shields.io/github/downloads/starry1221/clear/total)](https://github.com/starry1221/clear/releases)
+
+> **⬇️ [下载最新版](https://github.com/starry1221/clear/releases/latest)**
+> 选 `DiskCleaner-v1.3.0-win-x64.exe`（59 MB），双击即用，**不需要装任何运行环境**。
+
+一个 WPF 写的 Windows 磁盘清理工具。免安装、不联网、不驻留后台。
 
 设计上只做一件事：清理**确定是垃圾**的东西。不猜、不诱导、不默认帮你删掉可能有用的内容。
 
