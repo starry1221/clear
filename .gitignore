@@ -2,6 +2,9 @@
 bin/
 obj/
 发布/
+发布-独立版/
+dist/
+dist-lite/
 
 # Visual Studio / Rider
 .vs/

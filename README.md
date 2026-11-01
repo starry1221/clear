@@ -71,27 +71,67 @@
 5. **操作日志**写入 `%LOCALAPPDATA%\DiskCleaner\logs\`，记录每次清理的模式与明细
 6. **不驻留后台**，没有任何自动清理行为
 
-## 使用
+## 怎么获取
 
-### 直接运行
+三种方式，按场景选一个就行。
 
-需要 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。下载发布版 exe 双击即可。
+### 方式一：从 Releases 下载（推荐，公开分享用）
 
-首次运行可能出现 SmartScreen 提示（程序未签名），点「更多信息 → 仍要运行」。
+1. 打开 [Releases](https://github.com/starry1221/clear/releases) 页面
+2. 在最新版本 `v1.3.0` 的 **Assets** 里挑一个：
 
-以管理员身份运行可多扫到系统目录（`C:\Windows\Temp`、`Prefetch`、搜索索引、Defender 历史等）。
+   | 文件 | 大小 | 说明 |
+   |---|---|---|
+   | `DiskCleaner-v1.3.0-win-x64.exe` | 59 MB | **免安装运行环境**，双击即用。选这个 |
+   | `DiskCleaner-v1.3.0-lite.exe` | 265 KB | 体积小，但需要先装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
 
-### 从源码构建
+3. 双击运行。首次打开如果出现 SmartScreen 蓝色提示（程序未签名），点「更多信息 → 仍要运行」。
+
+两个版本的界面和功能完全一样，区别只在 59 MB 那个自带了 .NET 运行时——**对方电脑没装 .NET 10 的话，必须用这个版本**。
+
+### 方式二：直接发文件（发给身边人最快）
+
+下载上面任意一个 exe，用微信 / QQ / 网盘发给对方，对方双击就能用。不需要对方装 Git、SDK 或运行时，也不需要联网。
+
+两个小提醒：
+
+- 聊天软件有时会把 `.exe` 拦截或改名，必要时压缩成 zip 再发
+- 如果对方电脑没装 .NET 10，**发 59 MB 那个**，否则会报「缺少 .NET 运行时」
+
+### 方式三：从源码自己编译（开发者用）
+
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)：
 
 ```bash
 git clone https://github.com/starry1221/clear.git
 cd clear
-dotnet build
 
-# 发布单文件
+# A. 免运行时版本，约 59 MB（发给别人用这个）
+dotnet publish -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:EnableCompressionInSingleFile=true -o dist
+
+# B. 精简版本，约 265 KB（目标机器需已装 .NET 10 桌面运行时）
 dotnet publish -c Release -r win-x64 --self-contained false \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o 发布
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist-lite
 ```
+
+只改代码调试的话，`dotnet run` 就够了。
+
+### 三种方式对比
+
+| | 对方需要准备 | 上手难度 | 适合 |
+|---|---|---|---|
+| Releases 下载 | 无 | 点一下 | 公开分享、发到群里 |
+| 直接发文件 | 无 | 收到就能用 | 发给一两个朋友 |
+| 自己编译 | .NET 10 SDK | 要敲命令 | 想改代码、自己维护 |
+
+## 运行要求与权限
+
+- **系统**：Windows 10 / 11（x64）
+- **运行时**：59 MB 版本无需任何依赖；265 KB 版本需要 .NET 10 桌面运行时
+- **权限**：普通权限即可运行。以管理员身份运行可以多扫到系统目录（`C:\Windows\Temp`、`Prefetch`、搜索索引、Defender 历史等），否则这些项会显示为 0 并在界面标注
+- **联网**：不需要。程序不联网、不上传任何数据、不驻留后台
 
 ## 技术栈
 
@@ -102,10 +142,10 @@ dotnet publish -c Release -r win-x64 --self-contained false \
 
 ## 已知限制
 
-- 依赖 .NET 10 运行时。想要完全便携，可以改成 self-contained 发布，但体积会涨到 100 MB 以上
+- 精简版依赖 .NET 10 运行时；免运行时版本体积是 59 MB，两者不能兼得
 - 部分系统目录需要管理员权限，普通权限下会被跳过并在界面标注
 - 搜索结果按预设类别组织，不做语义判断
-- 目前只针对 Windows
+- 目前只针对 Windows x64
 
 ## 免责声明
 
