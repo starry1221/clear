@@ -37,6 +37,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string _currentFolder = "";
     private bool _folderLoaded;
 
+    // ===== 文件分析 =====
+    private AnalysisReport? _insightReport;
+    private bool _insightBusy;
+    private bool _insightScopeInit;
+
     private long TotalBytes, SelectedBytes;
 
     public MainWindow()
@@ -44,6 +49,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
         Loaded += MainWindow_Loaded;
+        InitInsightPlaceholder();
     }
 
     // ================= 绑定属性 =================
@@ -149,6 +155,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var r in _drives) DriveRoots.Add(r);
         CmbDrive.ItemsSource = DriveRoots;
         if (DriveRoots.Count > 0) CmbDrive.SelectedIndex = 0;
+
+        // 文件分析的范围下拉框：全部磁盘 + 各盘符
+        var scopes = new List<string> { "全部磁盘" };
+        scopes.AddRange(_drives);
+        _insightScopeInit = true;
+        CmbInsightScope.ItemsSource = scopes;
+        CmbInsightScope.SelectedIndex = 0;
+        _insightScopeInit = false;
 
         _selectedDrive = "*";
         SelectDriveCard("*");
@@ -560,20 +574,213 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     // ================= 导航 =================
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        if (PageClean == null || PageAnalyze == null || PageBig == null) return;
+        if (PageClean == null || PageInsight == null || PageAnalyze == null || PageBig == null) return;
 
         bool clean = NavClean.IsChecked == true;
+        bool insight = NavInsight.IsChecked == true;
         bool analyze = NavAnalyze.IsChecked == true;
         bool big = NavBig.IsChecked == true;
 
         PageClean.Visibility = clean ? Visibility.Visible : Visibility.Collapsed;
+        PageInsight.Visibility = insight ? Visibility.Visible : Visibility.Collapsed;
         PageAnalyze.Visibility = analyze ? Visibility.Visible : Visibility.Collapsed;
         PageBig.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
+
+        // 第一次进入「文件分析」时自动开始一次只读分析
+        if (insight && _insightReport == null && !_insightBusy)
+            _ = StartInsightAsync();
 
         if (analyze && !_folderLoaded)
         {
             _folderLoaded = true;
             _ = AnalyzeAsync(CurrentAnalyzeRoot + "\\");
+        }
+    }
+
+    // ================= 文件分析 =================
+    private void InitInsightPlaceholder()
+    {
+        IcInsSummary.ItemsSource = new[]
+        {
+            "点击右上角「开始分析」，会只读扫描所选磁盘，按「分类占比 → 目录归属 → 重要文件 → 清理建议」生成报告。",
+            "只分析、不删除：本页不会修改、移动或删除任何文件。",
+            "想清缓存请到「垃圾清理」页勾选；重要存档位置会列在「重要文件」里，清理时请避开。"
+        };
+    }
+
+    private async void BtnInsightScan_Click(object sender, RoutedEventArgs e) => await StartInsightAsync();
+
+    private async void CmbInsightScope_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_insightScopeInit || PageInsight == null) return;
+        if (PageInsight.Visibility == Visibility.Visible && !_insightBusy && _insightReport != null)
+            await StartInsightAsync();
+    }
+
+    private async Task StartInsightAsync()
+    {
+        if (_insightBusy) return;
+        _insightBusy = true;
+
+        var drives = new List<string>();
+        var scope = CmbInsightScope.SelectedItem as string ?? "全部磁盘";
+        if (scope == "全部磁盘") drives.AddRange(_drives);
+        else drives.Add(scope);
+        if (drives.Count == 0) drives.Add("C:");
+
+        BtnInsightScan.IsEnabled = false;
+        BtnInsightExport.Visibility = Visibility.Collapsed;
+        BarInsight.Visibility = Visibility.Visible;
+        BarInsight.Value = 0;
+        TxtInsightStatus.Text = "正在分析…";
+        TxtInsightStatus.ToolTip = null;
+
+        try
+        {
+            var progress = new Progress<AnalysisProgress>(p =>
+            {
+                BarInsight.Value = p.Percent;
+                string cur = p.Current.Length > 34 ? "…" + p.Current[^32..] : p.Current;
+                TxtInsightStatus.Text = $"{p.Percent:0}% · {p.Done}/{p.Total} 个顶层目录 · {cur}";
+            });
+
+            var report = await FileAnalysisScanner.AnalyzeAsync(drives, progress, CancellationToken.None);
+            _insightReport = report;
+            RenderInsight(report);
+
+            BarInsight.Value = 100;
+            TxtInsightStatus.Text = $"分析完成 · {report.ScopeText} · {report.VisibleText} · {report.TotalFiles:N0} 个文件";
+            TxtInsightStatus.ToolTip = TxtInsightStatus.Text;
+            BtnInsightExport.Visibility = report.HasResult ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            TxtInsightStatus.Text = "分析失败：" + ex.Message;
+            TxtInsightStatus.ToolTip = ex.Message;
+        }
+        finally
+        {
+            _insightBusy = false;
+            BtnInsightScan.IsEnabled = true;
+            BarInsight.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RenderInsight(AnalysisReport r)
+    {
+        // ---- 顶部卡片 ----
+        TxtInsUsed.Text = r.UsedText;
+        TxtInsUsedSub.Text = $"{r.ScopeText} · 系统报告已用";
+        TxtInsVisible.Text = r.VisibleText;
+        TxtInsVisibleSub.Text = r.SkippedDirs > 0 ? $"{r.SkippedDirs} 个目录未计入" : "只读遍历统计";
+        TxtInsFiles.Text = r.TotalFiles.ToString("N0");
+        TxtInsFilesSub.Text = "含系统与隐藏文件";
+        TxtInsClean.Text = Format.Size(r.TierABytes + r.TierBBytes);
+        TxtInsCleanSub.Text = $"A 类 {Format.Size(r.TierABytes)} + B 类 {Format.Size(r.TierBBytes)}";
+
+        // ---- 总览 ----
+        IcInsDrives.ItemsSource = r.DriveSummaries;
+        IcInsCategories.ItemsSource = r.Categories;
+        IcInsSummary.ItemsSource = r.SummaryLines;
+
+        // ---- 目录归属 ----
+        IcInsGroups.ItemsSource = r.Groups;
+
+        // ---- 重要文件 ----
+        IcInsImportant.ItemsSource = r.Important;
+        TxtNoImportant.Visibility = r.Important.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // ---- 清理建议 ----
+        var a = r.Suggestions.Where(x => x.Tier == "A").ToList();
+        var b = r.Suggestions.Where(x => x.Tier == "B").ToList();
+        var c = r.Suggestions.Where(x => x.Tier == "C").ToList();
+        IcCleanA.ItemsSource = a;
+        IcCleanB.ItemsSource = b;
+        IcCleanC.ItemsSource = c;
+        TxtCleanASum.Text = $"{Format.Size(a.Sum(x => x.Bytes))}（{a.Count} 项）";
+        TxtCleanBSum.Text = $"{Format.Size(b.Sum(x => x.Bytes))}（{b.Count} 项）";
+        TxtCleanCSum.Text = $"{Format.Size(c.Sum(x => x.Bytes))}（{c.Count} 项）";
+    }
+
+    private void InsightTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (InsOverview == null || InsFolders == null || InsImportant == null || InsCleanup == null) return;
+        InsOverview.Visibility = InsTabOverview.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        InsFolders.Visibility = InsTabFolders.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        InsImportant.Visibility = InsTabImportant.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        InsCleanup.Visibility = InsTabCleanup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void InsightRow_Details(object sender, RoutedEventArgs e)
+    {
+        var row = DataOf<AnalysisRow>(sender);
+        if (row == null) return;
+
+        var name = "";
+        try { name = System.IO.Path.GetFileName(row.Path.TrimEnd('\\')); } catch { }
+        if (string.IsNullOrEmpty(name)) name = row.DisplayPath;
+
+        ShowDetail(new PathDetail
+        {
+            Title = name,
+            KindText = row.IsFolder ? "目录" : "文件",
+            DriveText = PathUtil.DescribeDrive(PathUtil.DriveOf(row.Path)),
+            FullPath = row.Path,
+            OpenPath = row.Path,
+            SizeText = row.SizeText + (row.Files > 0 ? $"（{row.Files:N0} 个文件）" : ""),
+            ExtraText = $"归属：{row.Owner}\n建议：{row.TagText}\n最近写入：{row.NewestText}",
+            Note = string.IsNullOrEmpty(row.Detail) ? "—" : row.Detail,
+            IsFolder = row.IsFolder
+        });
+    }
+
+    private void InsightRow_OpenLocation(object sender, RoutedEventArgs e)
+    {
+        var row = DataOf<AnalysisRow>(sender);
+        if (row != null) PathUtil.OpenLocation(row.Path, row.IsFolder);
+    }
+
+    private void InsightRow_CopyPath(object sender, RoutedEventArgs e)
+        => CopyText(DataOf<AnalysisRow>(sender)?.Path);
+
+    private void Important_OpenLocation(object sender, RoutedEventArgs e)
+    {
+        var item = DataOf<ImportantItem>(sender);
+        if (item != null) PathUtil.OpenLocation(item.Path, item.IsFolder);
+    }
+
+    private void Important_CopyPath(object sender, RoutedEventArgs e)
+        => CopyText(DataOf<ImportantItem>(sender)?.Path);
+
+    private void BtnInsightExport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_insightReport == null || !_insightReport.HasResult)
+        {
+            MessageBox.Show(this, "请先完成一次文件分析，再导出报告。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出文件分析报告",
+            Filter = "HTML 报告 (*.html)|*.html",
+            FileName = $"磁盘文件分析报告-{DateTime.Now:yyyyMMdd-HHmm}.html",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            AnalysisExport.Export(_insightReport, dlg.FileName);
+            TxtInsightStatus.Text = "报告已导出：" + dlg.FileName;
+            TxtInsightStatus.ToolTip = dlg.FileName;
+            PathUtil.OpenLocation(dlg.FileName, false);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "导出失败：" + ex.Message, "出错了",
+                MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -869,6 +1076,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 CmbSize.SelectedIndex = 0;
                 BtnBigScan_Click(this, new RoutedEventArgs());
                 await Task.Delay(30000);
+            }
+            else if (tab == 4)
+            {
+                // 文件分析：等待自动分析完成（最多 180 秒），再用 --insight-tab 1..4 切到指定子页
+                NavInsight.IsChecked = true;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while ((_insightReport == null || _insightBusy) && sw.Elapsed < TimeSpan.FromSeconds(180))
+                    await Task.Delay(400);
+
+                int subIdx = Array.IndexOf(args, "--insight-tab");
+                if (subIdx >= 0 && subIdx + 1 < args.Length && int.TryParse(args[subIdx + 1], out int sub))
+                {
+                    if (sub == 1) InsTabOverview.IsChecked = true;
+                    else if (sub == 2) InsTabFolders.IsChecked = true;
+                    else if (sub == 3) InsTabImportant.IsChecked = true;
+                    else if (sub == 4) InsTabCleanup.IsChecked = true;
+                }
+                await Task.Delay(900);
             }
         }
 

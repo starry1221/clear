@@ -8,6 +8,26 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 开发自检：--insight-export <html路径>  不开窗口，直接跑一次文件分析并导出 HTML 报告
+        int ie = Array.IndexOf(e.Args, "--insight-export");
+        if (ie >= 0 && ie + 1 < e.Args.Length)
+        {
+            string outHtml = e.Args[ie + 1];
+            try
+            {
+                var drives = PathUtil.ReadyDrives().Select(d => d.Name.TrimEnd('\\')).ToList();
+                var report = Task.Run(() => FileAnalysisScanner.AnalyzeAsync(drives, null, CancellationToken.None))
+                    .GetAwaiter().GetResult();
+                AnalysisExport.Export(report, outHtml);
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(outHtml + ".err.txt", ex.ToString()); } catch { }
+            }
+            Environment.Exit(0);
+            return;
+        }
+
         // 开发自检：--time-delete <路径> recycle|permanent <输出文件>  对比两种删除方式的耗时
         int t = Array.IndexOf(e.Args, "--time-delete");
         if (t >= 0 && t + 2 < e.Args.Length)

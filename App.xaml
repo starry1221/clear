@@ -27,6 +27,7 @@
         <Geometry x:Key="IconTrash">M4,6 H16 M7,6 V3.5 H13 V6 M5.5,6 L6.5,16 H13.5 L14.5,6 M9,9 V13 M11,9 V13</Geometry>
         <Geometry x:Key="IconChart">M3.5,16 H16.5 M6,16 V10 M10,16 V4.5 M14,16 V12</Geometry>
         <Geometry x:Key="IconFile">M5,2.5 H11 L15,6.5 V16.5 H5 Z M11,2.5 V6.5 H15</Geometry>
+        <Geometry x:Key="IconInsight">M2.3,8.6 A6.5,6.5 0 0 1 15.3,8.6 A6.5,6.5 0 0 1 2.3,8.6 M14,14 L17.4,17.4 M5.5,8.7 H7.2 L8.5,6.3 L9.9,11.2 L11.1,8.7 H12.3</Geometry>
 
         <!-- ===== 卡片 ===== -->
         <Style x:Key="Card" TargetType="Border">
